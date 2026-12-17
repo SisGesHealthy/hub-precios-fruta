@@ -14,7 +14,7 @@ import { CONFIG } from "./config.js";
 import { el, clear, toast } from "./dom.js";
 import { datos, columnasFaltantes } from "./datos.js";
 import { estado, recargar, esCompras, esAgricola } from "./app.js";
-import { calcularFilas } from "./calculo.js";
+import { calcularFilas, compraDe, textoCompra } from "./calculo.js";
 import { semanaObjetivo, semanasDesde, rangoSemana, semanaCorta, normFruta, titulo, usd, pct, leerNum, claseDelta } from "./util.js";
 
 const FRUTAS_MAPEADAS = [...new Set(Object.values(CONFIG.mapeo).map((m) => m.fruta))];
@@ -86,8 +86,8 @@ export function vistaCargar(root) {
       const v = actual ? actual.frutas[f] : ultimoPrecio(f);
       if (v) // semana nueva: llega con el último precio de esa fruta; Compras solo cambia lo que se movió
         // los datos agronómicos se arrastran de la última carga de esa fruta (suelen durar varias semanas)
-        return { fruta: f, presupuesto: P[f] ?? v.presupuesto, actual: v.actual, maximo: v.maximo, nota: actual ? v.nota || "" : "", comprado: actual ? !!v.comprado : false, ...agroDe(f) };
-      return { fruta: f, presupuesto: P[f] ?? null, actual: null, maximo: null, nota: "", comprado: false, ...agroDe(f) };
+        return { fruta: f, presupuesto: P[f] ?? v.presupuesto, actual: v.actual, maximo: v.maximo, nota: actual ? v.nota || "" : "", ...compraDe(estado.recetas, semana, f, actual ? v.comprado : null), ...agroDe(f) };
+      return { fruta: f, presupuesto: P[f] ?? null, actual: null, maximo: null, nota: "", ...compraDe(estado.recetas, semana, f), ...agroDe(f) };
     });
     pintar();
   }
@@ -119,7 +119,7 @@ export function vistaCargar(root) {
           ["Importar histórico", el("input", { type: "file", accept: ".xlsx", class: "hidden", onchange: importarHistorico })]) : null,
         el("button", { class: "btn btn-sec", onclick: descargarPlantilla, title: "Excel con todas las frutas, para llenar y subir" }, "Descargar plantilla"),
         !puedePrecios ? null : el("label", { class: "btn btn-sec" }, ["Subir Excel", el("input", { type: "file", accept: ".xlsx,.xls,.csv", class: "hidden", onchange: subirExcel })]),
-        !puedePrecios ? null : el("button", { class: "btn btn-sec", onclick: () => { borrador.push({ fruta: "", presupuesto: null, actual: null, maximo: null, nota: "", comprado: false, riesgo: "", clima: [], comentario: "", perspectiva: "" }); pintar(); tbody.querySelector("tr:last-child input")?.focus(); } }, "Agregar fruta"),
+        !puedePrecios ? null : el("button", { class: "btn btn-sec", onclick: () => { borrador.push({ fruta: "", presupuesto: null, actual: null, maximo: null, nota: "", comprado: null, riesgo: "", clima: [], comentario: "", perspectiva: "" }); pintar(); tbody.querySelector("tr:last-child input")?.focus(); } }, "Agregar fruta"),
         btnGuardar,
       ])
     );
@@ -133,6 +133,14 @@ export function vistaCargar(root) {
       inputmode: "decimal", value: r[campo] ?? "", "aria-label": `${campo} ${r.fruta}`, disabled: !puedePrecios,
       oninput: (e) => { r[campo] = leerNum(e.target.value); pintarDeltas(); },
     }));
+  }
+
+  // Compra: solo lectura, sale de las recepciones de Odoo
+  function celdaCompra(r) {
+    const [t, cls, tit] = r.comprado === null ? ["Pendiente", "pend", "Aún no hay recepción en los datos de Odoo cargados en la app"]
+      : r.comprado ? ["✓ Sí", "si", "Recibida según Odoo"] : ["No", "no", "Sin recepciones de esta fruta en Odoo esa semana"];
+    return el("td", { class: "centro compra-" + cls, title: tit }, [t,
+      r.kg ? el("div", { class: "mini" }, `${textoCompra(r)}${r.pagado ? ` · ${usd(r.pagado)}` : ""}`) : null]);
   }
 
   let filasTr = []; // [{tr, r}]: la tabla tiene una fila separadora, no se indexa por posición
@@ -150,11 +158,15 @@ export function vistaCargar(root) {
       }
       const tr = el("tr", { class: OPCIONALES.has(r.fruta) ? "opc" : "" }, [
         el("td", {}, el("input", { class: "in-fruta", value: titulo(r.fruta), disabled: !puedePrecios, list: "frutas-conocidas", "aria-label": "Fruta",
-          onchange: (e) => { r.fruta = normFruta(e.target.value); pintarDeltas(); } })),
+          onchange: (e) => {
+            r.fruta = normFruta(e.target.value);
+            Object.assign(r, { kg: null, compras: null, pagado: null }, compraDe(estado.recetas, semana, r.fruta));
+            tr.children[4].replaceWith(celdaCompra(r));
+            pintarDeltas();
+          } })),
         el("td", { class: "num presup", title: "Presupuesto único de la fruta (se cambia con el botón «Presupuesto»)" }, r.presupuesto != null ? usd(r.presupuesto, 3) : "—"),
         celdaNum(r, "actual"), celdaNum(r, "maximo"),
-        el("td", { class: "centro" }, el("input", { type: "checkbox", class: "chk-comprado", checked: r.comprado, disabled: !puedePrecios, "aria-label": `Comprado ${r.fruta}`,
-          title: "Marcar si esta fruta sí se compró esta semana", onchange: (e) => (r.comprado = e.target.checked) })),
+        celdaCompra(r),
         el("td", { class: "num d-sem" }), el("td", { class: "num d-pre" }),
         el("td", {}, selAgro(r, "riesgo", CONFIG.agro.riesgos, "Riesgo agronómico")),
         el("td", {}, multiClima(r)),
@@ -244,7 +256,7 @@ export function vistaCargar(root) {
       const cab = row.map((c) => normFruta(c));
       if (cab.includes("FRUTA")) {
         const busca = (rx) => cab.findIndex((c) => rx.test(c) && !c.includes("VARIACION"));
-        col = { fruta: cab.indexOf("FRUTA"), presupuesto: busca(/PRESUP/), actual: busca(/ACTUAL/), maximo: busca(/MAXIMO/), comprado: busca(/COMPRAD/),
+        col = { fruta: cab.indexOf("FRUTA"), presupuesto: busca(/PRESUP/), actual: busca(/ACTUAL/), maximo: busca(/MAXIMO/), 
           riesgo: busca(/RIESGO/), clima: busca(/CLIMA/), comentario: busca(/COMENTARIO/), perspectiva: busca(/PERSPECTIVA|UN MES|1 MES/) };
         continue;
       }
@@ -252,11 +264,10 @@ export function vistaCargar(root) {
       const num = (k) => (col[k] >= 0 ? leerNum(row[col[k]]) : null);
       if (!nombre || num("actual") == null) continue; // fila sin precio actual = no se movió
       let r = borrador.find((b) => b.fruta === nombre);
-      if (!r) borrador.push((r = { fruta: nombre, nota: "", comprado: false, riesgo: "", clima: [], comentario: "", perspectiva: "" }));
+      if (!r) borrador.push((r = { fruta: nombre, nota: "", ...compraDe(estado.recetas, semana, nombre), riesgo: "", clima: [], comentario: "", perspectiva: "" }));
       if (r.presupuesto == null) r.presupuesto = num("presupuesto"); // el presupuesto es único: solo si la fruta no tiene
       r.actual = num("actual");
       r.maximo = num("maximo");
-      if (col.comprado >= 0) r.comprado = /^(SI|SÍ|X|1|TRUE|VERDADERO)$/i.test(String(row[col.comprado] ?? "").trim());
       const txt = (k) => (col[k] >= 0 ? String(row[col[k]] ?? "").trim() : "");
       const opcion = (val, lista) => lista.find((o) => normFruta(o).startsWith(normFruta(val).split(" ")[0])) || "";
       if (txt("riesgo")) r.riesgo = opcion(txt("riesgo"), CONFIG.agro.riesgos);
@@ -287,18 +298,18 @@ export function vistaCargar(root) {
 
   // Misma forma que el Excel de Compras + todas las frutas de Odoo y su código.
   function descargarPlantilla() {
-    const filas = [["FRUTA", "Precio Presupuesto", "PRECIO ACTUAL", "PRECIO MAXIMO ESPERADO", "COMPRADO (SI/NO)", "% VARIACION ACTUAL", "% VARIACION MAXIMO", "CODIGO ODOO", "TIPO",
+    const filas = [["FRUTA", "Precio Presupuesto", "PRECIO ACTUAL", "PRECIO MAXIMO ESPERADO", "", "% VARIACION ACTUAL", "% VARIACION MAXIMO", "CODIGO ODOO", "TIPO",
       "RIESGO AGRONOMICO", "FACTORES CLIMATICOS (separar con ;)", "PERSPECTIVA 1 MES", "COMENTARIO AGRONOMICO"]];
     const codigos = {};
     for (const [c, m] of Object.entries(CONFIG.mapeo)) (codigos[m.fruta] ||= []).push(c);
-    borrador.forEach((r) => filas.push([r.fruta, r.presupuesto ?? "", r.actual ?? "", r.maximo ?? "", r.comprado ? "SI" : "", "", "", (codigos[r.fruta] || []).join(", "),
+    borrador.forEach((r) => filas.push([r.fruta, r.presupuesto ?? "", r.actual ?? "", r.maximo ?? "", "", "", "", (codigos[r.fruta] || []).join(", "),
       OPCIONALES.has(r.fruta) ? "opcional: llenar solo si cambió" : "semanal", r.riesgo || "", (r.clima || []).join("; "), r.perspectiva || "", r.comentario || ""]));
     const ws = XLSX.utils.aoa_to_sheet(filas);
     for (let i = 2; i <= filas.length; i++) {
       ws["F" + i] = { t: "n", f: `IF(AND(B${i}>0,C${i}<>""),(C${i}-B${i})/B${i},"")`, z: "0.0%" };
       ws["G" + i] = { t: "n", f: `IF(AND(B${i}>0,D${i}<>""),(D${i}-B${i})/B${i},"")`, z: "0.0%" };
     }
-    ws["!cols"] = [{ wch: 34 }, { wch: 18 }, { wch: 15 }, { wch: 24 }, { wch: 17 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 30 }, { wch: 18 }, { wch: 40 }, { wch: 18 }, { wch: 50 }];
+    ws["!cols"] = [{ wch: 34 }, { wch: 18 }, { wch: 15 }, { wch: 24 }, { wch: 3 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 30 }, { wch: 18 }, { wch: 40 }, { wch: 18 }, { wch: 50 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Reporte semanal");
     XLSX.writeFile(wb, `Precio_Fruta_${semanaCorta(semana)}.xlsx`);
@@ -474,13 +485,13 @@ export function vistaCargar(root) {
   function crecerTodos() { tbody.querySelectorAll(".in-coment").forEach(crecer); }
 
   const tabla = el("table", { class: "tabla tabla-carga", onpaste: onPaste }, [
-    el("thead", {}, el("tr", {}, ["Fruta", "Presupuesto", "Actual", "Máx. esperado", "Comprado", "vs sem. ant.", "vs presup.", "Riesgo agronómico", "Factores climáticos", "En un mes", "Comentario agronómico", "Nota", ""].map((h, i) =>
+    el("thead", {}, el("tr", {}, ["Fruta", "Presupuesto", "Actual", "Máx. esperado", "Compra (Odoo)", "vs sem. ant.", "vs presup.", "Riesgo agronómico", "Factores climáticos", "En un mes", "Comentario agronómico", "Nota", ""].map((h, i) =>
       el("th", { class: i === 4 ? "centro" : i > 0 && i < 7 ? "num" : "" }, h)))),
     tbody,
   ]);
   root.append(
     cab,
-    el("p", { class: "nota" }, "Precios en $/kg. Copia el rango de tu Excel con su fila de encabezados y pégalo con Ctrl+V sobre la tabla, o súbelo con «Subir Excel». Si el máximo esperado queda vacío se toma el actual. Marca «Comprado» en las frutas que sí se compraron esta semana."),
+    el("p", { class: "nota" }, "Precios en $/kg. Copia el rango de tu Excel con su fila de encabezados y pégalo con Ctrl+V sobre la tabla, o súbelo con «Subir Excel». Si el máximo esperado queda vacío se toma el actual. La columna «Compra» viene sola de las recepciones de Odoo."),
     !puedePrecios && puedeAgro ? el("div", { class: "aviso" }, "Puedes registrar riesgo agronómico, factores climáticos, «en un mes» y comentario de cada fruta. Los precios los carga Compras y aquí se ven de solo lectura.") : "", // root.append escribiría "null"
     avisos,
     el("div", { class: "grid-carga" }, [panelImpacto, el("div", {}, [

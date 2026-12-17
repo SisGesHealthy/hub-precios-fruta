@@ -5,7 +5,7 @@ import { datos } from "./datos.js";
 import { vistaCargar } from "./cargar.js";
 import { vistaPrecios } from "./precios.js";
 import { vistaTendencia } from "./tendencia.js";
-import { costosOdoo } from "./calculo.js";
+import { costosOdoo, compraDe, semanasConCompras } from "./calculo.js";
 
 const vista = document.getElementById("vista");
 export const estado = { usuario: null, semanas: [], recetas: null, aprobados: {} };
@@ -50,13 +50,14 @@ export function aplicarPresupuesto() {
     ...s,
     historico: /^historico/i.test(s.cargado_por || ""),
     // datos agronómicos: los de las filas AGRO|semana (los registra Agrícola o Compras) mandan
-    frutas: Object.fromEntries(Object.entries(s.frutas).map(([f, v]) => [f, { ...v, presupuesto: ef[f] ?? v.presupuesto, ...(estado.agro?.[s.semana]?.[f] || {}) }])),
+    frutas: Object.fromEntries(Object.entries(s.frutas).map(([f, v]) => [f, { ...v, presupuesto: ef[f] ?? v.presupuesto, ...(estado.agro?.[s.semana]?.[f] || {}), ...compraDe(estado.recetas, s.semana, f, v.comprado) }])),
   }));
+  estado.semanasTendencia = semanasConCompras(estado.semanas, estado.recetas, ef);
 }
 
 // Versión publicada (version.json). Si la app abierta es más vieja (caché del navegador o
 // del service worker), borra la caché y recarga UNA vez. Subir este número en cada publicación.
-const VERSION = 19;
+const VERSION = 20;
 async function asegurarVersion() {
   if (CONFIG.useMock && location.hostname === "localhost") return;
   try {

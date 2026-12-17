@@ -3,7 +3,7 @@
 // gráficas salen vectoriales (nítidas) y no se depende de ninguna librería.
 import { el, clear, toast } from "./dom.js";
 import { estado } from "./app.js";
-import { resumen, serieFruta, detalleFruta, spark, chipRiesgo, bloqueAgro } from "./tendencia.js";
+import { resumen, serieFruta, detalleFruta, spark, chipRiesgo, bloqueAgro, notaCompra } from "./tendencia.js";
 import { semanasDesde, semanaCorta, rangoSemana, titulo, usd, pct, claseDelta } from "./util.js";
 
 const opc = { desde: null, hasta: null, frutas: null, umbral: 5, resumen: true, graficas: true, tabla: false,
@@ -135,14 +135,14 @@ function imprimir(rs, eje) {
           el("td", { class: "num" }, p ? usd(p.actual, 3) : "—"),
           el("td", { class: "num" }, p ? usd(p.maximo, 3) : "—"),
           el("td", { class: "num" }, p ? usd(p.presupuesto, 3) : "—"),
-          el("td", {}, p ? (p.comprado ? "sí" : "no") : "—"),
-          el("td", {}, p?.nota || ""),
+          el("td", {}, p ? (p.comprado === null ? "pendiente" : p.comprado ? "sí" : "no") : "—"),
+          el("td", {}, notaCompra(p)),
           el("td", {}, p?.riesgo || ""),
           el("td", { class: "mini" }, [p?.clima?.join(", ") || "", p?.comentario ? ` — ${p.comentario}` : ""].join("")),
         ]))),
       ]) : null,
     ])) : []),
-    el("p", { class: "mini inf-pie" }, "Precio actual = promedio ponderado por kg de lo recibido en la semana; máximo = precio más alto pagado o esperado; presupuesto = el definido una vez por fruta en la app. Semanas sin dato = no se compró esa fruta. Fuente: compras de Odoo (histórico) y carga semanal de Compras."),
+    el("p", { class: "mini inf-pie" }, "Precio actual = promedio ponderado por kg de lo recibido en la semana; máximo = precio más alto pagado o esperado; presupuesto = el definido una vez por fruta en la app. Semanas sin dato = no se compró esa fruta. Fuente: carga semanal de Compras (precios) y recepciones de Odoo (qué se compró y kg; también el precio en las semanas que nadie cargó)."),
   ]);
   document.body.appendChild(inf);
   document.body.classList.add("imprimiendo");

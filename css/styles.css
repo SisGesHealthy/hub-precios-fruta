@@ -286,3 +286,7 @@ textarea { font: inherit; color: inherit; }
 .tabla-carga.vista-agro .multi { max-width: 300px; }
 .tabla-carga.vista-agro .multi summary { white-space: normal; }
 @media (max-width: 760px) { .in-coment { width: 260px; } .tabla-wrap { max-height: none; } }
+
+/* compra según Odoo (solo lectura) */
+.compra-si { color: var(--verde); font-weight: 700; white-space: nowrap; }
+.compra-no, .compra-pend { color: var(--dim); }

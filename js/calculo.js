@@ -88,3 +88,28 @@ export function costosOdoo(recetas) {
     }
   return out;
 }
+
+// ¿Se compró esa fruta esa semana? Sale de las recepciones de Odoo (recetas.json → compras), nadie
+// lo confirma a mano. comprado: true | false | null (semana en curso o posterior a la extracción:
+// aún no se puede afirmar). Si la cuenta no puede leer recetas.json, vale lo guardado antes.
+export function compraDe(recetas, semana, fruta, guardado = null) {
+  const C = recetas?.compras;
+  if (!C || semana < C.desde) return { comprado: guardado || null }; // sin dato de Odoo no se afirma "no se compró"
+  const c = C.semanas[semana]?.[fruta];
+  if (c) return { comprado: true, kg: c.kg, compras: c.n, pagado: c.precio, pagadoMax: c.max };
+  return { comprado: semana < C.hasta && C.frutas.includes(fruta) ? false : null }; // fruta sin código en Odoo: no se sabe
+}
+export const textoCompra = (p) =>
+  p?.kg ? `${Math.round(p.kg).toLocaleString("es-EC")} kg${p.compras ? ` · ${p.compras} ${p.compras === 1 ? "compra" : "compras"}` : ""}` : "";
+
+// Semanas para la tendencia: las de la app + lo comprado en Odoo que nadie cargó (semana o fruta
+// faltante), con el precio pagado. Solo para Tendencias: no entra al cálculo de precios de venta.
+export function semanasConCompras(semanas, recetas, presupuesto) {
+  const por = Object.fromEntries(semanas.map((s) => [s.semana, { ...s, frutas: { ...s.frutas } }]));
+  for (const [w, frutas] of Object.entries(recetas?.compras?.semanas || {})) {
+    const s = (por[w] ||= { semana: w, frutas: {}, cargado_por: "Odoo", historico: true });
+    for (const [f, c] of Object.entries(frutas))
+      if (!s.frutas[f]) s.frutas[f] = { actual: c.precio, maximo: c.max, presupuesto: presupuesto?.[f], nota: "", soloOdoo: true, ...compraDe(recetas, w, f) };
+  }
+  return Object.values(por).sort((a, b) => (a.semana < b.semana ? 1 : -1));
+}

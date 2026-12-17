@@ -4,7 +4,7 @@
 // Paleta validada con el validador de dataviz (claro y oscuro).
 import { el, clear } from "./dom.js";
 import { estado } from "./app.js";
-import { calcularFilas } from "./calculo.js";
+import { calcularFilas, textoCompra } from "./calculo.js";
 import { graficoHistoria } from "./historia.js";
 import { abrirInforme } from "./informe.js";
 import { semanaCorta, semanasDesde, rangoSemana, titulo, usd, pct, claseDelta } from "./util.js";
@@ -44,11 +44,12 @@ function seccionVenta(root) {
 }
 
 export function vistaTendencia(root) {
-  const sems = [...estado.semanas].reverse(); // vieja → nueva (incluye las históricas importadas)
+  const sems = [...estado.semanasTendencia].reverse(); // vieja → nueva (incluye las históricas y lo comprado en Odoo)
   root.appendChild(el("div", { class: "cab" }, [
     el("div", {}, [
       el("h1", { class: "titulo" }, "Tendencia de la fruta"),
       el("p", { class: "sub" }, sems.length ? `${sems.length} semanas con precio · ${semanaCorta(sems[0].semana)} a ${semanaCorta(sems[sems.length - 1].semana)} · $/kg` : "Sin semanas cargadas"),
+      estado.recetas?.compras ? el("p", { class: "mini" }, `Compras y kg: recepciones de Odoo al ${estado.recetas.generado} (${semanaCorta(estado.recetas.compras.hasta)} en curso)`) : null,
     ]),
     sems.length ? el("div", { class: "acciones" }, el("button", { class: "btn btn-verde", onclick: () => abrirInforme(sems) }, "Exportar informe PDF")) : null,
   ]));
@@ -66,16 +67,24 @@ export function vistaTendencia(root) {
 const tf = { rango: 13, fruta: null };
 const RANGOS = [[8, "8 sem"], [13, "13 sem"], [26, "26 sem"], [0, "Todo"]];
 
-// kg comprados: viene en la nota de las semanas importadas ("7.243 kg · 2 compras")
+// kg comprados: de Odoo (compraDe); sin ese dato, de la nota de las semanas importadas ("7.243 kg · 2 compras")
 const kgDe = (nota) => {
   const m = String(nota || "").match(/([\d.,]+)\s*kg/);
   return m ? +m[1].replace(/[.,]/g, "") : null;
 };
 
+// detalle de la compra para el globo y el informe: kg de Odoo + la nota escrita a mano (la nota de
+// las semanas importadas repite los kg, así que se omite)
+export function notaCompra(p) {
+  const nota = /^[\d.,]+ kg/.test(p?.nota || "") ? "" : p?.nota || "";
+  return [textoCompra(p), nota].filter(Boolean).join(" · ");
+}
+const sinCompra = (p) => (p.comprado === null ? " (compra sin dato de Odoo aún)" : p.comprado ? "" : " (no se compró)");
+
 export function serieFruta(fruta, semanasEje, porSemana) {
   return semanasEje.map((w) => {
     const v = porSemana[w]?.frutas[fruta];
-    return v ? { semana: w, ...v, kg: kgDe(v.nota) } : null;
+    return v ? { semana: w, ...v, kg: v.kg ?? kgDe(v.nota) } : null;
   });
 }
 
@@ -223,7 +232,7 @@ export function detalleFruta(r, eje) {
     hit.addEventListener("mouseenter", () => {
       cross.setAttribute("x1", X(i)); cross.setAttribute("x2", X(i)); cross.classList.remove("hidden");
       tip.innerHTML = `<b>${titulo(r.fruta)} · ${semanaCorta(w)}</b> <span class="mini">${rangoSemana(w)}</span><br>` + (p
-        ? `Actual ${usd(p.actual)}${p.comprado ? "" : " (no se compró)"}<br>Máximo ${usd(p.maximo)}<br>Presupuesto ${usd(p.presupuesto)}${p.nota ? "<br>" + p.nota : ""}`
+        ? `${p.soloOdoo ? "Pagado en Odoo" : "Actual"} ${usd(p.actual)}${sinCompra(p)}${p.pagado && !p.soloOdoo && !p.historico ? `<br>Pagado en Odoo ${usd(p.pagado)}` : ""}<br>Máximo ${usd(p.maximo)}<br>Presupuesto ${usd(p.presupuesto)}${notaCompra(p) ? "<br>" + notaCompra(p) : ""}`
           + (p.riesgo ? `<br>Riesgo: ${p.riesgo}` : "") + (p.clima?.length ? `<br>Clima: ${p.clima.join(", ")}` : "") + (p.perspectiva ? `<br>En un mes: ${p.perspectiva}` : "")
         : "Sin precio esta semana (no se compró)");
       tip.classList.remove("hidden");
